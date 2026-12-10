@@ -50,12 +50,17 @@ function M.set_diagnostic_autocmds(opts)
         cache.update_from_event(buf, event_diagnostics)
       end
       local on_mode_change = function(mode, bufnr)
+        -- Rendering only depends on the mode through state.enabled: skip
+        -- transitions that don't flip it (e.g. n -> no -> n on every operator)
+        local was_enabled = state.enabled
         if state.is_mode_disabled(mode) then
           state.disable()
         else
           state.enable()
         end
-        renderer.render(opts, bufnr)
+        if state.enabled ~= was_enabled then
+          renderer.render(opts, bufnr)
+        end
       end
       autocmds.setup_buffer_autocmds(
         autocmd_ns,
