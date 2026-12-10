@@ -1,32 +1,39 @@
 local M = {}
 
-local disabled_modes = {}
+-- Lua patterns matched against the full mode name (see mode(1))
+local disabled_mode_patterns = {}
 
 M.enabled = true
 M.user_toggle_state = true
 
 ---@param opts table
 function M.init(opts)
-  disabled_modes = {}
+  disabled_mode_patterns = {}
   M.user_toggle_state = true
 
   if not opts.options.enable_on_select then
-    table.insert(disabled_modes, "s")
-    table.insert(disabled_modes, "v")
-    table.insert(disabled_modes, "V")
+    -- Visual (v, V, CTRL-V) and Select (s, S, CTRL-S) modes
+    table.insert(disabled_mode_patterns, "^[vVsS\22\19]")
   end
 
   if not opts.options.enable_on_insert then
-    table.insert(disabled_modes, "i")
-    table.insert(disabled_modes, "ic")
-    table.insert(disabled_modes, "ix")
+    -- Insert and Replace modes, with their submodes (ic, ix, Rv, ...)
+    table.insert(disabled_mode_patterns, "^[iR]")
   end
 end
 
 ---@param mode string
 ---@return boolean
 function M.is_mode_disabled(mode)
-  return vim.tbl_contains(disabled_modes, mode)
+  if type(mode) ~= "string" then
+    return false
+  end
+  for _, pattern in ipairs(disabled_mode_patterns) do
+    if mode:find(pattern) then
+      return true
+    end
+  end
+  return false
 end
 
 function M.enable()

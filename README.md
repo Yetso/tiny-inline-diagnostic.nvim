@@ -236,11 +236,11 @@ require("tiny-inline-diagnostic").setup({
             max_count = 3,             -- Maximum number of related diagnostics to show per diagnostic
         },
 
-        -- Enable diagnostics display in insert mode
+        -- Enable diagnostics display in insert and replace modes
         -- May cause visual artifacts; consider setting throttle to 0 if enabled
         enable_on_insert = false,
 
-        -- Enable diagnostics display in select mode (e.g., during auto-completion)
+        -- Enable diagnostics display in visual and select modes (e.g., during auto-completion)
         enable_on_select = false,
 
         -- Handle messages that exceed the window width

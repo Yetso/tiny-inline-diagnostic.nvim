@@ -39,6 +39,26 @@ T["is_mode_disabled"]["returns true for disabled mode"] = function()
   MiniTest.expect.equality(result, true)
 end
 
+T["is_mode_disabled"]["matches every visual and select mode"] = function()
+  state.init({ options = { enable_on_insert = true, enable_on_select = false } })
+  for _, mode in ipairs({ "v", "vs", "V", "Vs", "\22", "\22s", "s", "S", "\19" }) do
+    MiniTest.expect.equality(state.is_mode_disabled(mode), true)
+  end
+  for _, mode in ipairs({ "n", "no", "nov", "i", "R", "c" }) do
+    MiniTest.expect.equality(state.is_mode_disabled(mode), false)
+  end
+end
+
+T["is_mode_disabled"]["matches every insert and replace mode"] = function()
+  state.init({ options = { enable_on_insert = false, enable_on_select = true } })
+  for _, mode in ipairs({ "i", "ic", "ix", "R", "Rc", "Rx", "Rv", "Rvc", "Rvx" }) do
+    MiniTest.expect.equality(state.is_mode_disabled(mode), true)
+  end
+  for _, mode in ipairs({ "n", "niI", "niR", "v", "s", "c" }) do
+    MiniTest.expect.equality(state.is_mode_disabled(mode), false)
+  end
+end
+
 T["enable"] = MiniTest.new_set()
 
 T["enable"]["sets enabled to true"] = function()
