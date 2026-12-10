@@ -157,12 +157,24 @@ end
 function M.setup_global_autocmds(autocmd_ns, opts, direct_apply, on_window_change)
   vim.api.nvim_create_autocmd({ "VimResized", "WinResized" }, {
     group = autocmd_ns,
-    callback = function()
+    callback = function(event)
+      -- WinResized lists the resized windows: skip buffers not shown in any
+      -- of them (e.g. when only a hover or completion float was resized)
+      local resized_bufs
+      if event.event == "WinResized" and vim.v.event.windows then
+        resized_bufs = {}
+        for _, winid in ipairs(vim.v.event.windows) do
+          if vim.api.nvim_win_is_valid(winid) then
+            resized_bufs[vim.api.nvim_win_get_buf(winid)] = true
+          end
+        end
+      end
+
       for bufnr, _ in pairs(attached_buffers) do
-        if vim.api.nvim_buf_is_valid(bufnr) then
-          direct_apply(bufnr)
-        else
+        if not vim.api.nvim_buf_is_valid(bufnr) then
           M.detach(bufnr)
+        elseif not resized_bufs or resized_bufs[bufnr] then
+          direct_apply(bufnr)
         end
       end
     end,
