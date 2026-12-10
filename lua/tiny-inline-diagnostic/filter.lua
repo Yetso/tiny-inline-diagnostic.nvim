@@ -158,12 +158,11 @@ function M.under_cursor(opts, buf, diagnostics)
   local cursor_pos = vim.api.nvim_win_get_cursor(0)
   local cursor_lnum = cursor_pos[1] - 1
 
-  -- When operating on the cached list, use its per-line index instead of
-  -- scanning all diagnostics
-  local diags_on_line
-  if diagnostics == cache.get(buf) then
-    diags_on_line = cache.get_by_line(buf)[cursor_lnum] or {}
-  end
+  -- Group by the edit-tracked line, not the lnum the server sent; reuse the
+  -- cache's per-line index when operating on the cached list
+  local by_line = diagnostics == cache.get(buf) and cache.get_by_line(buf)
+    or cache.index_by_line(buf, diagnostics)
+  local diags_on_line = by_line[cursor_lnum] or {}
 
   local filtered_diags = M.at_position(opts, diagnostics, cursor_lnum, cursor_pos[2], diags_on_line)
 

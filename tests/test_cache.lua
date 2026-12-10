@@ -73,6 +73,46 @@ T["get_by_line"]["buckets by line preserving sorted order"] = function()
   end)
 end
 
+-- nvim tracks diagnostic positions with extmarks since 0.12
+local function skip_without_position_tracking()
+  if vim.fn.has("nvim-0.12") == 0 then
+    MiniTest.skip("diagnostic position tracking requires Neovim 0.12")
+  end
+end
+
+T["get_by_line"]["follows lines inserted above a diagnostic"] = function()
+  skip_without_position_tracking()
+  H.with_buf({ "a", "b", "c", "dddd" }, function(buf)
+    local ns = vim.api.nvim_create_namespace("test_tracked_lines")
+    vim.diagnostic.set(ns, buf, {
+      { lnum = 3, col = 0, end_col = 4, message = "err", severity = vim.diagnostic.severity.ERROR },
+    })
+    cache.update(buf, vim.diagnostic.get(buf))
+    MiniTest.expect.equality(#cache.get_by_line(buf)[3], 1)
+
+    vim.api.nvim_buf_set_lines(buf, 0, 0, false, { "x", "y", "z" })
+
+    local by_line = cache.get_by_line(buf)
+    MiniTest.expect.equality(by_line[3], nil)
+    MiniTest.expect.equality(by_line[6][1].message, "err")
+  end)
+end
+
+T["get_by_line"]["drops diagnostics whose line was deleted"] = function()
+  skip_without_position_tracking()
+  H.with_buf({ "a", "dddd", "c" }, function(buf)
+    local ns = vim.api.nvim_create_namespace("test_tracked_deleted")
+    vim.diagnostic.set(ns, buf, {
+      { lnum = 1, col = 0, end_col = 4, message = "err", severity = vim.diagnostic.severity.ERROR },
+    })
+    cache.update(buf, vim.diagnostic.get(buf))
+
+    vim.api.nvim_buf_set_lines(buf, 1, 2, false, {})
+
+    MiniTest.expect.equality(cache.get_by_line(buf), {})
+  end)
+end
+
 T["update_from_event"] = MiniTest.new_set()
 
 T["update_from_event"]["merges diagnostics across namespaces"] = function()

@@ -486,7 +486,7 @@ function M.get_chunks(opts, diags_on_line, diag_index, diag_line, cursor_line, b
     source = diag.source,
     offset_win_col = line_ctx.other_extmarks_offset,
     need_to_be_under = line_ctx.need_to_be_under,
-    line = diag.lnum,
+    line = diag_line,
     is_related = diag.is_related or false,
   }
 end

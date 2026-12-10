@@ -2,26 +2,89 @@ local M = {}
 
 local diagnostics_cache = {}
 local by_lnum_cache = {}
+-- changedtick the line index was built at, for buffers whose index uses
+-- extmark-tracked positions (see index_by_lnum)
+local index_tick = {}
 -- ns_store[bufnr][namespace] = that namespace's diagnostic list. The lists
 -- coming from DiagnosticChanged payloads are live references into nvim's own
 -- diagnostic cache: they must never be mutated.
 local ns_store = {}
 
----Bucket a severity-sorted list by lnum; bucketing preserves the global
----order, so each bucket stays sorted (severity asc, _extmark_id desc, #164)
----@param sorted table
----@return table<number, table>
-local function index_by_lnum(sorted)
+---Rows of the extmarks nvim (0.12+) keeps in the namespace's location_ns so
+---diagnostics follow text edits (diag._extmark_id); diag.lnum stays what the
+---server sent until it republishes. This is internal data: read defensively.
+---@param bufnr number
+---@param namespace number
+---@return table<number, number|false>|nil row by extmark id, false if invalidated
+local function tracked_rows(bufnr, namespace)
+  local ok, ns = pcall(vim.diagnostic.get_namespace, namespace)
+  local user_data = ok and type(ns) == "table" and ns.user_data
+  local location_ns = type(user_data) == "table" and user_data.location_ns
+  if type(location_ns) ~= "number" then
+    return nil
+  end
+  local marks_ok, marks =
+    pcall(vim.api.nvim_buf_get_extmarks, bufnr, location_ns, 0, -1, { details = true })
+  if not marks_ok then
+    return nil
+  end
+  local rows = {}
+  for _, mark in ipairs(marks) do
+    rows[mark[1]] = not (mark[4] and mark[4].invalid) and mark[2]
+  end
+  return rows
+end
+
+---Bucket a list by the line its diagnostics are currently at: the tracked
+---extmark position when nvim provides one, else lnum. Diagnostics whose range
+---was deleted are left out, like the built-in virtual text does. Bucketing
+---preserves the global order, so each bucket of a severity-sorted list stays
+---sorted (severity asc, _extmark_id desc, #164)
+---@param bufnr number
+---@param diagnostics table
+---@return table<number, table> by_lnum
+---@return boolean tracked whether any tracked position was used
+local function index_by_lnum(bufnr, diagnostics)
   local by_lnum = {}
-  for _, diag in ipairs(sorted) do
-    local bucket = by_lnum[diag.lnum]
-    if bucket then
-      bucket[#bucket + 1] = diag
-    else
-      by_lnum[diag.lnum] = { diag }
+  local rows_by_ns = {}
+  local tracked = false
+  for _, diag in ipairs(diagnostics) do
+    local lnum = diag.lnum
+    if diag._extmark_id and diag.namespace then
+      local rows = rows_by_ns[diag.namespace]
+      if rows == nil then
+        rows = tracked_rows(bufnr, diag.namespace) or false
+        rows_by_ns[diag.namespace] = rows
+      end
+      local row = rows and rows[diag._extmark_id]
+      if rows and row ~= nil then
+        tracked = true
+        lnum = row or nil
+      end
+    end
+    if lnum then
+      local bucket = by_lnum[lnum]
+      if bucket then
+        bucket[#bucket + 1] = diag
+      else
+        by_lnum[lnum] = { diag }
+      end
     end
   end
-  return by_lnum
+  return by_lnum, tracked
+end
+
+---@param bufnr number
+---@return number|nil
+local function changedtick(bufnr)
+  return vim.api.nvim_buf_is_valid(bufnr) and vim.api.nvim_buf_get_changedtick(bufnr) or nil
+end
+
+---@param bufnr number
+local function build_index(bufnr)
+  local by_lnum, tracked = index_by_lnum(bufnr, diagnostics_cache[bufnr])
+  by_lnum_cache[bufnr] = by_lnum
+  index_tick[bufnr] = tracked and changedtick(bufnr) or nil
 end
 
 ---_extmark_id is attached by nvim core in vim.diagnostic.get(); tie-break on
@@ -43,7 +106,7 @@ end
 local function set_sorted(bufnr, flat)
   table.sort(flat, compare_severity)
   diagnostics_cache[bufnr] = flat
-  by_lnum_cache[bufnr] = index_by_lnum(flat)
+  build_index(bufnr)
 end
 
 ---@param bufnr number
@@ -52,12 +115,23 @@ function M.get(bufnr)
   return diagnostics_cache[bufnr] or {}
 end
 
----Per-line buckets of the cached diagnostics. Buckets are cache-owned:
----callers must not mutate them.
+---Per-line buckets of the cached diagnostics, keyed by their current
+---(edit-tracked) line. Buckets are cache-owned: callers must not mutate them.
 ---@param bufnr number
 ---@return table<number, table>
 function M.get_by_line(bufnr)
+  if index_tick[bufnr] and index_tick[bufnr] ~= changedtick(bufnr) then
+    build_index(bufnr)
+  end
   return by_lnum_cache[bufnr] or {}
+end
+
+---Bucket an arbitrary diagnostic list by current line, like get_by_line()
+---@param bufnr number
+---@param diagnostics table
+---@return table<number, table>
+function M.index_by_line(bufnr, diagnostics)
+  return (index_by_lnum(bufnr, diagnostics))
 end
 
 ---Replace the whole cache for a buffer with a full diagnostic list
@@ -68,6 +142,7 @@ function M.update(bufnr, diagnostics)
   if diagnostics == nil or vim.tbl_isempty(diagnostics) then
     diagnostics_cache[bufnr] = {}
     by_lnum_cache[bufnr] = {}
+    index_tick[bufnr] = nil
   else
     local flat = {}
     for i, diag in ipairs(diagnostics) do
@@ -119,6 +194,7 @@ end
 function M.clear(bufnr)
   diagnostics_cache[bufnr] = nil
   by_lnum_cache[bufnr] = nil
+  index_tick[bufnr] = nil
   ns_store[bufnr] = nil
 end
 
