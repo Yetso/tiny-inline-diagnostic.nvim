@@ -46,8 +46,13 @@ function M.at_position(opts, diagnostics, line, col, diags_on_line)
   for _, diag in ipairs(diags_on_line) do
     -- Zero-width LSP range (Range.end exclusive, start == end): anchor to the
     -- character on either side of the point so end-of-token diagnostics match
+    -- end_col of a multiline diagnostic belongs to its last line: on the
+    -- first line, the range extends to the end of the line
+    local multiline = (diag.end_lnum or diag.lnum) > diag.lnum
     local under_cursor
-    if diag.col == diag.end_col and diag.col > 0 then
+    if multiline then
+      under_cursor = col >= diag.col
+    elseif diag.col == diag.end_col and diag.col > 0 then
       under_cursor = col == diag.col or col == diag.col - 1
     else
       under_cursor = col >= diag.col and col <= diag.end_col

@@ -132,6 +132,24 @@ T["at_position"]["zero-width diagnostic matches cursor at col and col-1"] = func
   MiniTest.expect.equality(#filter.at_position(opts, diagnostics, 5, 34), 0)
 end
 
+T["at_position"]["multiline diagnostic covers the rest of its first line"] = function()
+  local diagnostics = {
+    H.make_diagnostic({ lnum = 5, col = 0, end_lnum = 5, end_col = 3, message = "single" }),
+    H.make_diagnostic({ lnum = 5, col = 6, end_lnum = 7, end_col = 2, message = "multi" }),
+    H.make_diagnostic({ lnum = 5, col = 4, end_lnum = 6, end_col = 4, message = "same cols" }),
+  }
+  local opts = { options = { show_diags_only_under_cursor = true } }
+
+  local result = filter.at_position(opts, diagnostics, 5, 8)
+  MiniTest.expect.equality(#result, 2)
+  MiniTest.expect.equality(result[1].message, "multi")
+  MiniTest.expect.equality(result[2].message, "same cols")
+
+  result = filter.at_position(opts, diagnostics, 5, 1)
+  MiniTest.expect.equality(#result, 1)
+  MiniTest.expect.equality(result[1].message, "single")
+end
+
 T["under_cursor"] = MiniTest.new_set()
 
 T["under_cursor"]["returns empty for invalid buffer"] = function()
