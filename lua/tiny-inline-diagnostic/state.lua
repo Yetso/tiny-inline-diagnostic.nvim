@@ -17,8 +17,10 @@ function M.init(opts)
   end
 
   if not opts.options.enable_on_insert then
-    -- Insert and Replace modes, with their submodes (ic, ix, Rv, ...)
+    -- Insert and Replace modes, with their submodes (ic, ix, Rv, ...), and
+    -- Normal mode entered from them with CTRL-O (niI, niR, niV)
     table.insert(disabled_mode_patterns, "^[iR]")
+    table.insert(disabled_mode_patterns, "^ni")
   end
 end
 
@@ -34,6 +36,15 @@ function M.is_mode_disabled(mode)
     end
   end
   return false
+end
+
+---Whether entering `mode` should leave the display as it is: Operator-pending
+---and Cmdline modes are passed through, and return to the mode they came from
+---(e.g. i -> niI -> no -> niI -> i for CTRL-O dw in Insert mode)
+---@param mode string
+---@return boolean
+function M.is_mode_transient(mode)
+  return type(mode) == "string" and (mode:find("^no") or mode:find("^c")) ~= nil
 end
 
 function M.enable()

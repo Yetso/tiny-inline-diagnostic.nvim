@@ -51,7 +51,12 @@ function M.set_diagnostic_autocmds(opts)
       end
       local on_mode_change = function(mode, bufnr)
         -- Rendering only depends on the mode through state.enabled: skip
-        -- transitions that don't flip it (e.g. n -> no -> n on every operator)
+        -- transitions that don't flip it (e.g. n -> no -> n on every operator),
+        -- and keep it through Operator-pending and Cmdline modes, so CTRL-O in
+        -- Insert mode doesn't draw the diagnostics for a moment
+        if state.is_mode_transient(mode) then
+          return
+        end
         local was_enabled = state.enabled
         if state.is_mode_disabled(mode) then
           state.disable()

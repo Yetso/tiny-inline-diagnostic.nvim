@@ -54,8 +54,30 @@ T["is_mode_disabled"]["matches every insert and replace mode"] = function()
   for _, mode in ipairs({ "i", "ic", "ix", "R", "Rc", "Rx", "Rv", "Rvc", "Rvx" }) do
     MiniTest.expect.equality(state.is_mode_disabled(mode), true)
   end
-  for _, mode in ipairs({ "n", "niI", "niR", "v", "s", "c" }) do
+  for _, mode in ipairs({ "n", "no", "nt", "v", "s", "c" }) do
     MiniTest.expect.equality(state.is_mode_disabled(mode), false)
+  end
+end
+
+T["is_mode_disabled"]["matches CTRL-O from insert and replace modes"] = function()
+  state.init({ options = { enable_on_insert = false, enable_on_select = true } })
+  for _, mode in ipairs({ "niI", "niR", "niV" }) do
+    MiniTest.expect.equality(state.is_mode_disabled(mode), true)
+  end
+  state.init({ options = { enable_on_insert = true, enable_on_select = true } })
+  for _, mode in ipairs({ "niI", "niR", "niV" }) do
+    MiniTest.expect.equality(state.is_mode_disabled(mode), false)
+  end
+end
+
+T["is_mode_transient"] = MiniTest.new_set()
+
+T["is_mode_transient"]["matches operator-pending and cmdline modes"] = function()
+  for _, mode in ipairs({ "no", "nov", "noV", "no\22", "c", "cr", "cv", "cvr" }) do
+    MiniTest.expect.equality(state.is_mode_transient(mode), true)
+  end
+  for _, mode in ipairs({ "n", "niI", "nt", "i", "v", "s", "R", "t" }) do
+    MiniTest.expect.equality(state.is_mode_transient(mode), false)
   end
 end
 
