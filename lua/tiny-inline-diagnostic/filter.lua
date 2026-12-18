@@ -22,8 +22,9 @@ end
 ---@param line number
 ---@param col number
 ---@param diags_on_line table|nil Precomputed diagnostics of that line (cache-owned, not mutated)
+---@param positions table|nil Edit-tracked positions by diagnostic (see cache.get_by_line)
 ---@return table
-function M.at_position(opts, diagnostics, line, col, diags_on_line)
+function M.at_position(opts, diagnostics, line, col, diags_on_line, positions)
   if not diags_on_line then
     if not diagnostics or #diagnostics == 0 then
       return {}
@@ -48,14 +49,16 @@ function M.at_position(opts, diagnostics, line, col, diags_on_line)
     -- character on either side of the point so end-of-token diagnostics match
     -- end_col of a multiline diagnostic belongs to its last line: on the
     -- first line, the range extends to the end of the line
-    local multiline = (diag.end_lnum or diag.lnum) > diag.lnum
+    -- the columns follow text edits like the line does
+    local pos = positions and positions[diag] or diag
+    local multiline = (pos.end_lnum or pos.lnum) > pos.lnum
     local under_cursor
     if multiline then
-      under_cursor = col >= diag.col
-    elseif diag.col == diag.end_col and diag.col > 0 then
-      under_cursor = col == diag.col or col == diag.col - 1
+      under_cursor = col >= pos.col
+    elseif pos.col == pos.end_col and pos.col > 0 then
+      under_cursor = col == pos.col or col == pos.col - 1
     else
-      under_cursor = col >= diag.col and col <= diag.end_col
+      under_cursor = col >= pos.col and col <= pos.end_col
     end
     if under_cursor then
       current_pos_diags[#current_pos_diags + 1] = diag
@@ -165,11 +168,16 @@ function M.under_cursor(opts, buf, diagnostics)
 
   -- Group by the edit-tracked line, not the lnum the server sent; reuse the
   -- cache's per-line index when operating on the cached list
-  local by_line = diagnostics == cache.get(buf) and cache.get_by_line(buf)
-    or cache.index_by_line(buf, diagnostics)
+  local by_line, positions
+  if diagnostics == cache.get(buf) then
+    by_line, positions = cache.get_by_line(buf)
+  else
+    by_line, positions = cache.index_by_line(buf, diagnostics)
+  end
   local diags_on_line = by_line[cursor_lnum] or {}
 
-  local filtered_diags = M.at_position(opts, diagnostics, cursor_lnum, cursor_pos[2], diags_on_line)
+  local filtered_diags =
+    M.at_position(opts, diagnostics, cursor_lnum, cursor_pos[2], diags_on_line, positions)
 
   filtered_diags = M.by_severity(opts, filtered_diags)
 

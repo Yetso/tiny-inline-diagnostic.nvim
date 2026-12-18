@@ -75,7 +75,9 @@ end
 ---@param bufnr number
 ---@param on_mode_change function
 function M.setup_mode_change_autocmds(autocmd_ns, bufnr, on_mode_change)
-  vim.api.nvim_create_autocmd("ModeChanged", {
+  -- BufEnter: the display state is global but ModeChanged is buffer-local, so a
+  -- mode change in another buffer (e.g. Visual -> `:e other` -> Normal) is missed
+  vim.api.nvim_create_autocmd({ "ModeChanged", "BufEnter" }, {
     group = autocmd_ns,
     buffer = bufnr,
     callback = function(event)
@@ -84,7 +86,8 @@ function M.setup_mode_change_autocmds(autocmd_ns, bufnr, on_mode_change)
         return
       end
 
-      local mode = vim.v.event.new_mode
+      local mode = event.event == "ModeChanged" and vim.v.event.new_mode
+        or vim.api.nvim_get_mode().mode
       on_mode_change(mode, event.buf)
     end,
   })

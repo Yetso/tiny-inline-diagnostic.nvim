@@ -2,6 +2,12 @@ local M = {}
 
 local diagnostics_cache = {}
 local by_lnum_cache = {}
+-- positions_cache[bufnr][diag] = edit-tracked position of the diagnostic
+local positions_cache = {}
+-- Column of a diagnostic's extmark when the diagnostic was first indexed. nvim
+-- clamps the extmark into the line (e.g. at the end of the line), so columns
+-- are shifted by how far the extmark moved since, not taken from it directly
+local base_col = setmetatable({}, { __mode = "k" })
 -- changedtick the line index was built at, for buffers whose index uses
 -- extmark-tracked positions (see index_by_lnum)
 local index_tick = {}
@@ -10,12 +16,12 @@ local index_tick = {}
 -- diagnostic cache: they must never be mutated.
 local ns_store = {}
 
----Rows of the extmarks nvim (0.12+) keeps in the namespace's location_ns so
----diagnostics follow text edits (diag._extmark_id); diag.lnum stays what the
----server sent until it republishes. This is internal data: read defensively.
+---Positions of the extmarks nvim (0.12+) keeps in the namespace's location_ns
+---so diagnostics follow text edits (diag._extmark_id); diag.lnum/col stay what
+---the server sent until it republishes. This is internal data: read defensively.
 ---@param bufnr number
 ---@param namespace number
----@return table<number, number|false>|nil row by extmark id, false if invalidated
+---@return table<number, {[1]: number, [2]: number}|false>|nil {row, col} by extmark id, false if invalidated
 local function tracked_rows(bufnr, namespace)
   local ok, ns = pcall(vim.diagnostic.get_namespace, namespace)
   local user_data = ok and type(ns) == "table" and ns.user_data
@@ -30,7 +36,7 @@ local function tracked_rows(bufnr, namespace)
   end
   local rows = {}
   for _, mark in ipairs(marks) do
-    rows[mark[1]] = not (mark[4] and mark[4].invalid) and mark[2]
+    rows[mark[1]] = not (mark[4] and mark[4].invalid) and { mark[2], mark[3] }
   end
   return rows
 end
@@ -44,10 +50,13 @@ end
 ---@param diagnostics table
 ---@return table<number, table> by_lnum
 ---@return boolean tracked whether any tracked position was used
+---@return table<table, {lnum: number, col: number, end_lnum: number, end_col: number}> positions
+---  tracked position by diagnostic, for the diagnostics that have one
 local function index_by_lnum(bufnr, diagnostics)
   local by_lnum = {}
   local rows_by_ns = {}
   local tracked = false
+  local positions = {}
   for _, diag in ipairs(diagnostics) do
     local lnum = diag.lnum
     if diag._extmark_id and diag.namespace then
@@ -56,10 +65,22 @@ local function index_by_lnum(bufnr, diagnostics)
         rows = tracked_rows(bufnr, diag.namespace) or false
         rows_by_ns[diag.namespace] = rows
       end
-      local row = rows and rows[diag._extmark_id]
-      if rows and row ~= nil then
+      local mark = rows and rows[diag._extmark_id]
+      if rows and mark ~= nil then
         tracked = true
-        lnum = row or nil
+        lnum = mark and mark[1] or nil
+        if mark then
+          base_col[diag] = base_col[diag] or mark[2]
+          local shift = mark[2] - base_col[diag]
+          local end_lnum = diag.end_lnum or diag.lnum
+          positions[diag] = {
+            lnum = mark[1],
+            col = diag.col + shift,
+            end_lnum = mark[1] + end_lnum - diag.lnum,
+            -- end_col is on the last line, which only moves with the start on a single line
+            end_col = (diag.end_col or diag.col) + (end_lnum == diag.lnum and shift or 0),
+          }
+        end
       end
     end
     if lnum then
@@ -71,7 +92,7 @@ local function index_by_lnum(bufnr, diagnostics)
       end
     end
   end
-  return by_lnum, tracked
+  return by_lnum, tracked, positions
 end
 
 ---@param bufnr number
@@ -82,8 +103,9 @@ end
 
 ---@param bufnr number
 local function build_index(bufnr)
-  local by_lnum, tracked = index_by_lnum(bufnr, diagnostics_cache[bufnr])
+  local by_lnum, tracked, positions = index_by_lnum(bufnr, diagnostics_cache[bufnr])
   by_lnum_cache[bufnr] = by_lnum
+  positions_cache[bufnr] = positions
   index_tick[bufnr] = tracked and changedtick(bufnr) or nil
 end
 
@@ -118,20 +140,23 @@ end
 ---Per-line buckets of the cached diagnostics, keyed by their current
 ---(edit-tracked) line. Buckets are cache-owned: callers must not mutate them.
 ---@param bufnr number
----@return table<number, table>
+---@return table<number, table> by_lnum
+---@return table<table, table> positions edit-tracked positions (see index_by_lnum)
 function M.get_by_line(bufnr)
   if index_tick[bufnr] and index_tick[bufnr] ~= changedtick(bufnr) then
     build_index(bufnr)
   end
-  return by_lnum_cache[bufnr] or {}
+  return by_lnum_cache[bufnr] or {}, positions_cache[bufnr] or {}
 end
 
 ---Bucket an arbitrary diagnostic list by current line, like get_by_line()
 ---@param bufnr number
 ---@param diagnostics table
----@return table<number, table>
+---@return table<number, table> by_lnum
+---@return table<table, table> positions
 function M.index_by_line(bufnr, diagnostics)
-  return (index_by_lnum(bufnr, diagnostics))
+  local by_lnum, _, positions = index_by_lnum(bufnr, diagnostics)
+  return by_lnum, positions
 end
 
 ---Replace the whole cache for a buffer with a full diagnostic list
@@ -142,6 +167,7 @@ function M.update(bufnr, diagnostics)
   if diagnostics == nil or vim.tbl_isempty(diagnostics) then
     diagnostics_cache[bufnr] = {}
     by_lnum_cache[bufnr] = {}
+    positions_cache[bufnr] = {}
     index_tick[bufnr] = nil
   else
     local flat = {}
@@ -194,6 +220,7 @@ end
 function M.clear(bufnr)
   diagnostics_cache[bufnr] = nil
   by_lnum_cache[bufnr] = nil
+  positions_cache[bufnr] = nil
   index_tick[bufnr] = nil
   ns_store[bufnr] = nil
 end
